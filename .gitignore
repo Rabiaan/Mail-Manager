@@ -1,0 +1,21 @@
+node_modules/
+dist/
+build/
+coverage/
+data/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+*.log
+.env*
+!.env.example
+.neon
+INTERVIEW_QA.md
+
+# Non-deliverable artifacts (not part of the playbook deliverable)
+mailbox-order-manager-claude-code-playbook.md
+metadata.json
+neon.ts
+public/assets/aistudio/
+
