@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Pool } from 'pg';
+import { Client } from 'pg';
 import {
   assertOrderTransition,
   buildMailboxEmailAddress,
@@ -22,7 +23,11 @@ import {
   Role,
   UserRecord,
 } from '../../domain/order.types';
-import { withTransaction } from '../db/database';
+import {
+  buildSslConfig,
+  resolveConnectionString,
+  withTransaction,
+} from '../db/database';
 
 interface UserRow {
   id: string;
@@ -742,7 +747,15 @@ export class OrderRepository {
     orderId: string,
     fn: () => Promise<T>,
   ): Promise<{ acquired: boolean; value: T | null }> {
-    const client = await this.db.connect();
+    // Session-level advisory locks must run on a direct connection. The pooled
+    // Neon endpoint (PgBouncer transaction mode) can switch backends between
+    // transactions, which would leave locks on an unrelated connection.
+    const client = new Client({
+      connectionString: resolveConnectionString(true),
+      ssl: buildSslConfig(),
+      connectionTimeoutMillis: 10_000,
+    });
+    await client.connect();
     try {
       const lock = await client.query<{ locked: boolean }>(
         'SELECT pg_try_advisory_lock(hashtext($1)) AS locked',
@@ -761,7 +774,7 @@ export class OrderRepository {
           .catch(() => undefined);
       }
     } finally {
-      client.release();
+      await client.end().catch(() => undefined);
     }
   }
 
