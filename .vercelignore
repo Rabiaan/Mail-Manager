@@ -1,5 +1,6 @@
 .env*
 !.env.example
+CREDENTIALS.local.md
 .neon
 INTERVIEW_QA.md
 AGENTS.md
