@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RotateCcw } from 'lucide-react';
 import { apiClient, ApiClientError } from '../lib/api-client';
 import type { OrderDetailDto, Role } from '../types/api';
@@ -25,6 +25,7 @@ export function OrderDetailView({
   const [confirmRetryOpen, setConfirmRetryOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const processingRef = useRef(false);
 
   async function fetchDetail(silent = false) {
     if (!silent) setLoading(true);
@@ -43,6 +44,20 @@ export function OrderDetailView({
     }
   }
 
+  async function runProcessingStep() {
+    if (processingRef.current) return;
+    processingRef.current = true;
+    try {
+      const res = await apiClient.processOrder(token, orderId);
+      setOrder(res.order);
+      setError(null);
+    } catch {
+      await fetchDetail(true);
+    } finally {
+      processingRef.current = false;
+    }
+  }
+
   useEffect(() => {
     void fetchDetail(false);
   }, [orderId, token]);
@@ -52,8 +67,9 @@ export function OrderDetailView({
     if (order.status !== 'PENDING' && order.status !== 'PROVISIONING') {
       return;
     }
+    void runProcessingStep();
     const timer = setInterval(() => {
-      void fetchDetail(true);
+      void runProcessingStep();
     }, 2000);
     return () => clearInterval(timer);
   }, [order?.status, orderId, token]);

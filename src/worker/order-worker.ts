@@ -1,5 +1,9 @@
 ﻿import crypto from 'node:crypto';
 import {
+  MailboxStatus,
+  OrderStatus,
+} from '../features/orders/domain/order.types';
+import {
   createDefaultProviderRegistry,
   ProviderRegistry,
 } from '../features/orders/infrastructure/providers/provider.factory';
@@ -80,6 +84,94 @@ export class OrderWorker {
     });
 
     return { claimedOrderId: claimed.order.id, recoveredCount };
+  }
+
+  async runStep(
+    orderId: string,
+    options: { maxMailboxes?: number } = {},
+  ): Promise<{
+    orderId: string;
+    state: 'processed' | 'not_ready' | 'busy';
+    completed: boolean;
+    finalStatus: OrderStatus.ACTIVE | OrderStatus.FAILED | null;
+    hasMore: boolean;
+    abortedDueToLostLease: boolean;
+  }> {
+    const lock = await this.repository.withOrderStepLock(orderId, async () => {
+      const recoveredCount = await this.repository.recoverExpiredLeases();
+      if (recoveredCount > 0) {
+        this.log('Recovered expired order leases', { recoveredCount });
+      }
+
+      const claimed =
+        (await this.repository.continueOwnedOrder(
+          orderId,
+          this.workerId,
+          this.leaseDurationMs,
+        )) ??
+        (await this.repository.claimOrderById(
+          orderId,
+          this.workerId,
+          this.leaseDurationMs,
+        ));
+
+      if (!claimed) {
+        return {
+          state: 'not_ready' as const,
+          completed: false,
+          finalStatus: null,
+          hasMore: false,
+          abortedDueToLostLease: false,
+        };
+      }
+
+      this.log('Claimed order for on-demand provisioning step', {
+        orderId: claimed.order.id,
+        provider: claimed.order.provider,
+        mailboxCount: claimed.order.mailboxCount,
+      });
+
+      const outcome = await this.processor.process(claimed.order, {
+        workerId: this.workerId,
+        leaseToken: claimed.leaseToken,
+        leaseDurationMs: this.leaseDurationMs,
+        maxMailboxes: options.maxMailboxes ?? 1,
+        shouldStop: () => this.stopping,
+      });
+
+      const latest = await this.repository.findOrderById(orderId);
+      const hasMore =
+        latest?.mailboxes.some((m) => m.status === MailboxStatus.PENDING) ?? false;
+
+      this.log('Finished on-demand provisioning step', {
+        orderId,
+        completed: outcome.completed,
+        finalStatus: outcome.finalStatus,
+        hasMore,
+        abortedDueToLostLease: outcome.abortedDueToLostLease,
+      });
+
+      return {
+        state: 'processed' as const,
+        completed: outcome.completed,
+        finalStatus: outcome.finalStatus,
+        hasMore,
+        abortedDueToLostLease: outcome.abortedDueToLostLease,
+      };
+    });
+
+    if (!lock.acquired) {
+      return {
+        orderId,
+        state: 'busy',
+        completed: false,
+        finalStatus: null,
+        hasMore: false,
+        abortedDueToLostLease: false,
+      };
+    }
+
+    return { orderId, ...lock.value! };
   }
 
   async start(): Promise<void> {

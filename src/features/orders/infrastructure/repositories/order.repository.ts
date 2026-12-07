@@ -621,6 +621,150 @@ export class OrderRepository {
     return { order: detail, leaseToken };
   }
 
+  async claimOrderById(
+    orderId: string,
+    workerId: string,
+    leaseDurationMs: number,
+  ): Promise<{ order: OrderDetail; leaseToken: string } | null> {
+    const leaseToken = `lease_${crypto.randomUUID()}`;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const leaseExpiresAt = new Date(now.getTime() + leaseDurationMs).toISOString();
+
+    const claimedId = await withTransaction(this.db, async (client) => {
+      const candidate = await client.query<{ id: string; status: OrderStatus }>(
+        `SELECT id, status FROM orders
+         WHERE id = $1 AND status = $2
+         FOR UPDATE SKIP LOCKED`,
+        [orderId, OrderStatus.PENDING],
+      );
+      const row = candidate.rows[0];
+      if (!row) {
+        return null;
+      }
+
+      assertOrderTransition(row.status, OrderStatus.PROVISIONING, 'SYSTEM');
+
+      const res = await client.query(
+        `UPDATE orders
+         SET status = $1, lease_token = $2, worker_id = $3, lease_expires_at = $4, updated_at = $5
+         WHERE id = $6 AND status = $7`,
+        [
+          OrderStatus.PROVISIONING,
+          leaseToken,
+          workerId,
+          leaseExpiresAt,
+          nowIso,
+          row.id,
+          OrderStatus.PENDING,
+        ],
+      );
+
+      if (res.rowCount !== 1) {
+        return null;
+      }
+
+      await client.query(
+        `INSERT INTO order_audit_logs (
+          id, order_id, actor_id, previous_status, new_status, reason, metadata_json, created_at
+        ) VALUES ($1, $2, NULL, $3, $4, $5, $6, $7)`,
+        [
+          `aud_${crypto.randomUUID()}`,
+          row.id,
+          OrderStatus.PENDING,
+          OrderStatus.PROVISIONING,
+          'Claimed by on-demand provisioning worker',
+          JSON.stringify({ workerId, leaseExpiresAt }),
+          nowIso,
+        ],
+      );
+
+      return row.id;
+    });
+
+    if (!claimedId) {
+      return null;
+    }
+
+    const detail = await this.findOrderById(claimedId);
+    if (!detail) {
+      return null;
+    }
+
+    return { order: detail, leaseToken };
+  }
+
+  async continueOwnedOrder(
+    orderId: string,
+    workerId: string,
+    leaseDurationMs: number,
+  ): Promise<{ order: OrderDetail; leaseToken: string } | null> {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const leaseExpiresAt = new Date(now.getTime() + leaseDurationMs).toISOString();
+
+    const leaseToken = await withTransaction(this.db, async (client) => {
+      const candidate = await client.query<{ lease_token: string }>(
+        `SELECT lease_token FROM orders
+         WHERE id = $1 AND status = $2 AND worker_id = $3
+           AND lease_expires_at IS NOT NULL AND lease_expires_at > $4
+         FOR UPDATE SKIP LOCKED`,
+        [orderId, OrderStatus.PROVISIONING, workerId, nowIso],
+      );
+      const row = candidate.rows[0];
+      if (!row) {
+        return null;
+      }
+
+      const res = await client.query(
+        `UPDATE orders
+         SET lease_expires_at = $1, updated_at = $2
+         WHERE id = $3 AND status = $4 AND worker_id = $5 AND lease_token = $6`,
+        [leaseExpiresAt, nowIso, orderId, OrderStatus.PROVISIONING, workerId, row.lease_token],
+      );
+
+      return res.rowCount === 1 ? row.lease_token : null;
+    });
+
+    if (!leaseToken) {
+      return null;
+    }
+
+    const detail = await this.findOrderById(orderId);
+    if (!detail) {
+      return null;
+    }
+
+    return { order: detail, leaseToken };
+  }
+
+  async withOrderStepLock<T>(
+    orderId: string,
+    fn: () => Promise<T>,
+  ): Promise<{ acquired: boolean; value: T | null }> {
+    const client = await this.db.connect();
+    try {
+      const lock = await client.query<{ locked: boolean }>(
+        'SELECT pg_try_advisory_lock(hashtext($1)) AS locked',
+        [orderId],
+      );
+      if (!lock.rows[0]?.locked) {
+        return { acquired: false, value: null };
+      }
+
+      try {
+        const value = await fn();
+        return { acquired: true, value };
+      } finally {
+        await client
+          .query('SELECT pg_advisory_unlock(hashtext($1))', [orderId])
+          .catch(() => undefined);
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   async renewLeaseIfOwned(
     orderId: string,
     workerId: string,

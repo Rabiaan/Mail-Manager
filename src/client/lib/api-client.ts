@@ -139,4 +139,15 @@ export const apiClient = {
       token,
     );
   },
+
+  processOrder(token: string, orderId: string) {
+    return requestJson<{
+      order: OrderDetailDto;
+      processing: { state: 'processed' | 'not_ready' | 'busy'; hasMore: boolean };
+    }>(
+      `/api/orders/${encodeURIComponent(orderId)}/process`,
+      { method: 'POST' },
+      token,
+    );
+  },
 };

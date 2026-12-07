@@ -10,6 +10,7 @@ export interface ProcessOrderOptions {
   workerId: string;
   leaseToken: string;
   leaseDurationMs: number;
+  maxMailboxes?: number;
   shouldStop?: () => boolean;
 }
 
@@ -35,6 +36,7 @@ export class OrderProcessor {
 
     let activeCount = 0;
     let failedCount = 0;
+    let processedThisCall = 0;
 
     for (const mailbox of order.mailboxes) {
       if (options.shouldStop?.()) {
@@ -47,9 +49,21 @@ export class OrderProcessor {
         };
       }
 
+      if (
+        options.maxMailboxes !== undefined &&
+        processedThisCall >= options.maxMailboxes
+      ) {
+        break;
+      }
+
       // Preserve already ACTIVE mailboxes (e.g., on admin retry after partial failure).
       if (mailbox.status === MailboxStatus.ACTIVE) {
         activeCount += 1;
+        continue;
+      }
+
+      // Another on-demand step may already be provisioning this mailbox.
+      if (mailbox.status === MailboxStatus.PROVISIONING) {
         continue;
       }
 
@@ -136,6 +150,7 @@ export class OrderProcessor {
       } else {
         failedCount += 1;
       }
+      processedThisCall += 1;
     }
 
     const latest = await this.repository.findOrderById(order.id);
@@ -152,7 +167,25 @@ export class OrderProcessor {
     const actualActive = latest.mailboxes.filter(
       (m) => m.status === MailboxStatus.ACTIVE,
     ).length;
-    const actualFailed = latest.mailboxes.length - actualActive;
+    const actualFailed = latest.mailboxes.filter(
+      (m) => m.status === MailboxStatus.FAILED,
+    ).length;
+    const hasUnfinished = latest.mailboxes.some(
+      (m) =>
+        m.status === MailboxStatus.PENDING ||
+        m.status === MailboxStatus.PROVISIONING,
+    );
+
+    if (hasUnfinished) {
+      return {
+        completed: false,
+        finalStatus: null,
+        abortedDueToLostLease: false,
+        activeCount: actualActive,
+        failedCount: actualFailed,
+      };
+    }
+
     const allSucceeded = actualFailed === 0 && actualActive === latest.mailboxes.length;
     const targetStatus = allSucceeded ? OrderStatus.ACTIVE : OrderStatus.FAILED;
     const reason = allSucceeded

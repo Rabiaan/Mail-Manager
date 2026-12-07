@@ -20,6 +20,7 @@ import {
   createRequireAuth,
   requireRole,
 } from '../security/require-auth';
+import { OrderWorker } from '../../worker/order-worker';
 
 export function createOrdersRouter(repository: OrderRepository): Router {
   const router = Router();
@@ -27,6 +28,10 @@ export function createOrdersRouter(repository: OrderRepository): Router {
   const createOrderService = new CreateOrderService(repository);
   const getOrderService = new GetOrderService(repository);
   const retryOrderService = new RetryOrderService(repository);
+  const stepWorker = new OrderWorker(repository, {
+    workerId: 'on-demand-http',
+    leaseDurationMs: Number(process.env.WORKER_LEASE_DURATION_MS ?? 600_000),
+  });
 
   router.use(requireAuth);
 
@@ -88,6 +93,34 @@ export function createOrdersRouter(repository: OrderRepository): Router {
         role: req.user.role,
       });
       res.status(200).json({ order: serializeOrderDetail(order) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:orderId/process', async (req: AuthenticatedRequest, res, next) => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError();
+      }
+      const orderId = orderIdParamSchema.parse(req.params.orderId);
+
+      // Authorization and ownership are enforced by the same read path as GET /:orderId.
+      await getOrderService.getById(orderId, {
+        id: req.user.id,
+        role: req.user.role,
+      });
+
+      const processing = await stepWorker.runStep(orderId, { maxMailboxes: 1 });
+      const order = await getOrderService.getById(orderId, {
+        id: req.user.id,
+        role: req.user.role,
+      });
+
+      res.status(200).json({
+        order: serializeOrderDetail(order),
+        processing,
+      });
     } catch (err) {
       next(err);
     }
