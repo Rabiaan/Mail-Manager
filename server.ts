@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import express, { type Express } from 'express';
+import express from 'express';
 import {
   closeSharedDatabase,
   getDatabase,
@@ -11,27 +11,10 @@ import {
   seedDatabase,
 } from './src/features/orders/infrastructure/db/database';
 import { OrderRepository } from './src/features/orders/infrastructure/repositories/order.repository';
-import { errorMiddleware } from './src/server/api/api-response';
-import { createAuthRouter } from './src/server/routes/auth.routes';
-import { createOrdersRouter } from './src/server/routes/orders.routes';
+import { createApiApp } from './src/server/app';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-export function createApiApp(repository: OrderRepository): Express {
-  const app = express();
-  app.use(express.json({ limit: '64kb' }));
-
-  app.get('/api/health', (_req, res) => {
-    res.status(200).json({ ok: true });
-  });
-
-  app.use('/api/auth', createAuthRouter(repository));
-  app.use('/api/orders', createOrdersRouter(repository));
-  app.use(errorMiddleware);
-
-  return app;
-}
 
 function spawnStandaloneWorkerProcess(): ChildProcess | null {
   if (process.env.DISABLE_EMBEDDED_WORKER === 'true') {

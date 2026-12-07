@@ -7,6 +7,8 @@ interface LoginViewProps {
   onAuthenticated: (session: { user: UserDto; token: string }) => void;
 }
 
+const SHOW_DEV_ACCOUNTS = import.meta.env.DEV;
+
 const DEV_ACCOUNTS = [
   {
     label: 'Customer 1 — Acme Corp',
@@ -129,34 +131,36 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-slate-200">
-            <p className="text-xs font-medium text-slate-500 mb-3">
-              Seeded development accounts
-            </p>
-            <div className="space-y-2">
-              {DEV_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => {
-                    setEmail(acc.email);
-                    setPassword(acc.password);
-                    void submitCredentials(acc.email, acc.password);
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 text-left border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <div>
-                    <div className="text-sm font-medium text-slate-900">{acc.label}</div>
-                    <div className="text-xs font-mono text-slate-500">{acc.email}</div>
-                  </div>
-                  <span className="text-xs font-medium text-blue-600 whitespace-nowrap shrink-0">
-                    Sign in
-                  </span>
-                </button>
-              ))}
+          {SHOW_DEV_ACCOUNTS && (
+            <div className="mt-6 pt-5 border-t border-slate-200">
+              <p className="text-xs font-medium text-slate-500 mb-3">
+                Seeded development accounts
+              </p>
+              <div className="space-y-2">
+                {DEV_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setEmail(acc.email);
+                      setPassword(acc.password);
+                      void submitCredentials(acc.email, acc.password);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 text-left border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <div>
+                      <div className="text-sm font-medium text-slate-900">{acc.label}</div>
+                      <div className="text-xs font-mono text-slate-500">{acc.email}</div>
+                    </div>
+                    <span className="text-xs font-medium text-blue-600 whitespace-nowrap shrink-0">
+                      Sign in
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

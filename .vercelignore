@@ -1,0 +1,10 @@
+.env*
+!.env.example
+.neon
+INTERVIEW_QA.md
+AGENTS.md
+mailbox-order-manager-claude-code-playbook.md
+metadata.json
+neon.ts
+public/assets/aistudio/
+.vercel/

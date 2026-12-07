@@ -11,7 +11,12 @@ import { OrderWorker } from './order-worker';
 async function main(): Promise<void> {
   const db = getDatabase();
   await runMigrations();
-  await seedDatabase(db, { includeSampleOrders: false });
+
+  const shouldSeed =
+    process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEV_SEED === 'true';
+  if (shouldSeed) {
+    await seedDatabase(db, { includeSampleOrders: false });
+  }
 
   const repository = new OrderRepository(db);
   const worker = new OrderWorker(repository, {

@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createApiApp } from '../../server';
+import { createApiApp } from '../../src/server/app';
 import { DEV_SEED_USERS } from '../../src/features/orders/infrastructure/db/database';
 import { OrderRepository } from '../../src/features/orders/infrastructure/repositories/order.repository';
 import { OrderStatus, Provider } from '../../src/features/orders/domain/order.types';
