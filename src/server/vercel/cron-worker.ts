@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { getDatabase } from '../../src/features/orders/infrastructure/db/database';
-import { OrderRepository } from '../../src/features/orders/infrastructure/repositories/order.repository';
-import { OrderWorker } from '../../src/worker/order-worker';
+import { getDatabase } from '../../features/orders/infrastructure/db/database';
+import { OrderRepository } from '../../features/orders/infrastructure/repositories/order.repository';
+import { OrderWorker } from '../../worker/order-worker';
 
 const MAX_RUNTIME_MS = Number(process.env.CRON_MAX_RUNTIME_MS ?? 240_000);
 const LEASE_DURATION_MS = Number(process.env.WORKER_LEASE_DURATION_MS ?? 600_000);

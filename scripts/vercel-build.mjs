@@ -51,10 +51,13 @@ async function buildFunction(name, entryPoint) {
   );
 }
 
-await buildFunction('api/router', path.join(root, 'api', '[...path].ts'));
+await buildFunction(
+  'api/router',
+  path.join(root, 'src', 'server', 'vercel', 'router.ts'),
+);
 await buildFunction(
   'api/cron/worker',
-  path.join(root, 'api', 'cron', 'worker.ts'),
+  path.join(root, 'src', 'server', 'vercel', 'cron-worker.ts'),
 );
 
 fs.writeFileSync(
